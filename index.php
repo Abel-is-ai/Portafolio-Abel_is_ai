@@ -1,3 +1,54 @@
+<?php
+// ===== CONEXIÓN Y CONSULTAS (siempre al inicio del archivo, antes de cualquier HTML) =====
+require __DIR__ . '/config.php';
+
+function e($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
+
+$vista     = ($_GET['vista'] ?? 'productos') === 'pedidos' ? 'pedidos' : 'productos';
+$buscar    = trim($_GET['q'] ?? '');
+$categoria = (int)($_GET['categoria'] ?? 0);
+$categorias = [];
+$filas      = [];
+$errorDB    = null;
+
+if ($pdo === null) {
+    $errorDB = 'No se pudo conectar a la base de datos. Revisa los datos en config.php.';
+} else {
+    try {
+        if ($vista === 'productos') {
+            $categorias = $pdo->query('SELECT id, nombre FROM categorias ORDER BY nombre')->fetchAll();
+
+            $sql = 'SELECT p.id, p.nombre, p.descripcion, p.precio, p.stock, c.nombre AS categoria
+                    FROM productos p
+                    LEFT JOIN categorias c ON c.id = p.categoria_id
+                    WHERE 1=1';
+            $params = [];
+            if ($buscar !== '') {
+                $sql .= ' AND (p.nombre LIKE :q OR p.descripcion LIKE :q)';
+                $params[':q'] = "%$buscar%";
+            }
+            if ($categoria > 0) {
+                $sql .= ' AND p.categoria_id = :cat';
+                $params[':cat'] = $categoria;
+            }
+            $sql .= ' ORDER BY p.nombre';
+
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            $filas = $stmt->fetchAll();
+        } else {
+            $filas = $pdo->query(
+                'SELECT pe.id, cl.nombre AS cliente, pe.fecha, pe.estado, pe.total
+                 FROM pedidos pe
+                 JOIN clientes cl ON cl.id = pe.cliente_id
+                 ORDER BY pe.fecha DESC'
+            )->fetchAll();
+        }
+    } catch (PDOException $ex) {
+        $errorDB = 'No se pudieron consultar los datos. Verifica que las tablas existan.';
+    }
+}
+?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -5,7 +56,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="Imagenes/Favicon_io/favicon.ico">
   <title>ABEl_IS_AI | Desarrollo Web</title>
-  <link rel="stylesheet" href="CSS/Main.css">  
+  <link rel="stylesheet" href="CSS/Main.css">
+
+  <!-- Estilos de la sección de tienda (puedes moverlos a CSS/Main.css) -->
+  <style>
+    .store { max-width: 1000px; margin: 0 auto; padding: 64px 16px; }
+    .store__tabs { display: flex; gap: 16px; margin: 24px 0 16px; }
+    .store__tabs a { color: inherit; opacity: .6; text-decoration: none; padding-bottom: 4px; border-bottom: 2px solid transparent; }
+    .store__tabs a.is-active { opacity: 1; border-bottom-color: currentColor; }
+    .store__filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .store__filters input, .store__filters select {
+      padding: 8px 12px; font: inherit; color: inherit;
+      background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.2); border-radius: 6px;
+    }
+    .store__filters select option { color: #111; }
+    .store__wrap { overflow-x: auto; border: 1px solid rgba(255,255,255,.15); border-radius: 8px; }
+    .store table { width: 100%; border-collapse: collapse; }
+    .store th, .store td { padding: 10px 14px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.1); }
+    .store th { background: rgba(255,255,255,.06); font-size: .8rem; text-transform: uppercase; opacity: .8; }
+    .store small { opacity: .7; }
+    .store__empty { padding: 24px; text-align: center; opacity: .8; }
+    .store__error { padding: 16px; border: 1px solid #f87171; border-radius: 8px; color: #fca5a5; }
+  </style>
 </head>
 <body>
 
@@ -35,6 +107,7 @@
         <li><a href="#inicio">Inicio</a></li>
         <li><a href="#sobre-mi">Sobre mí</a></li>
         <li><a href="#proyectos">Mis proyectos</a></li>
+        <li><a href="#tienda">Demo de tienda</a></li>
         <li><a href="#contacto">Contáctame</a></li>
       </ul>
     </div>
@@ -69,7 +142,7 @@
         <b class="glitch glitch--loop" data-text="Mente creativa">Mente creativa</b> / Programador
       </p>
       <div class="banner__actions">
-        <a class="btn btn--primary" data-text="Contactar" href="#contacto">Contactar</span>
+        <a class="btn btn--primary" data-text="Contactar" href="#contacto">Contactar</a>
         <a class="btn btn--secondary" data-text="Ver proyectos" href="#proyectos">
         <span class="glitch glitch--hover" data-text="Ver proyectos">Ver proyectos</span>
         </a>
@@ -182,25 +255,89 @@
         </div>
       </article>
 
-      <!--<article class="project">
-        <img class="project__img" alt="">
-        <div class="project__body">
-          <h3 class="project__name">Nombre del proyecto</h3>
-          <p class="project__desc">&gt; Descripción del proyecto de dos líneas o más.</p>
-          <div class="project__tags">
-            <span class="tag tag--purple">React</span>
-            <span class="tag tag--purple">Figma</span>
-            <span class="tag tag--purple">Laravel</span>
-          </div>
-          <div class="project__actions">
-            <a class="btn btn--primary" href="#" target="_blank" rel="noopener noreferrer">Visitar sitio</a>
-            <a class="btn btn--secondary" href="#" target="_blank" rel="noopener noreferrer">Proceso</a>
-          </div>
-        </div>
-      </article> -->
-
     </div>
   </section> 
+
+  <!-- ===== DEMO: TIENDA CONECTADA A BASE DE DATOS (PHP + MySQL) ===== -->
+  <section class="store" id="tienda">
+    <h2 class="projects__title h1">
+      <span class="projects__tag">&lt;H1&gt;</span>
+      Demo de tienda
+      <span class="projects__tag">&lt;/H1&gt;</span>
+    </h2>
+    <p class="projects__intro secundaria">Datos leídos en tiempo real desde una base de datos MySQL con PHP.</p>
+
+    <div class="store__tabs">
+      <a href="?vista=productos#tienda" class="<?= $vista === 'productos' ? 'is-active' : '' ?>">Productos</a>
+      <a href="?vista=pedidos#tienda" class="<?= $vista === 'pedidos' ? 'is-active' : '' ?>">Pedidos</a>
+    </div>
+
+    <?php if ($errorDB): ?>
+      <p class="store__error"><?= e($errorDB) ?></p>
+
+    <?php elseif ($vista === 'productos'): ?>
+      <form class="store__filters" method="get" action="#tienda">
+        <input type="hidden" name="vista" value="productos">
+        <input type="text" name="q" placeholder="Buscar producto..." value="<?= e($buscar) ?>" aria-label="Buscar producto">
+        <select name="categoria" aria-label="Categoría">
+          <option value="0">Todas las categorías</option>
+          <?php foreach ($categorias as $c): ?>
+            <option value="<?= (int)$c['id'] ?>" <?= $categoria === (int)$c['id'] ? 'selected' : '' ?>>
+              <?= e($c['nombre']) ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+        <button class="btn btn--secondary" type="submit">Buscar</button>
+      </form>
+
+      <div class="store__wrap">
+        <?php if (!$filas): ?>
+          <div class="store__empty">No se encontraron productos.</div>
+        <?php else: ?>
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock</th></tr>
+            </thead>
+            <tbody>
+              <?php foreach ($filas as $f): ?>
+                <tr>
+                  <td><?= (int)$f['id'] ?></td>
+                  <td><strong><?= e($f['nombre']) ?></strong><br><small><?= e($f['descripcion']) ?></small></td>
+                  <td><span class="tag tag--purple"><?= e($f['categoria']) ?></span></td>
+                  <td>$<?= number_format((float)$f['precio'], 2) ?></td>
+                  <td><?= (int)$f['stock'] ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
+      </div>
+
+    <?php else: ?>
+      <div class="store__wrap">
+        <?php if (!$filas): ?>
+          <div class="store__empty">No hay pedidos registrados.</div>
+        <?php else: ?>
+          <table>
+            <thead>
+              <tr><th>Pedido</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total</th></tr>
+            </thead>
+            <tbody>
+              <?php foreach ($filas as $f): ?>
+                <tr>
+                  <td>#<?= (int)$f['id'] ?></td>
+                  <td><?= e($f['cliente']) ?></td>
+                  <td><?= e(date('d/m/Y', strtotime($f['fecha']))) ?></td>
+                  <td><span class="tag tag--purple"><?= e($f['estado']) ?></span></td>
+                  <td>$<?= number_format((float)$f['total'], 2) ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
+  </section>
 
    <!-- ===== MI FORMA DE TRABAJAR ===== -->
   <section class="workflow" id="proceso">
@@ -252,8 +389,6 @@
         </div>
         <p class="step__text">Tienes 30 días de garantía después de la entrega. Si aparece algún error funcional, lo corregimos sin costo. La garantía no incluye cambios nuevos de diseño o contenido.</p>
       </article>
-    </div>
-
     </div> <!-- /workflow__grid -->
 
     <div class="workflow__cta">
@@ -493,148 +628,6 @@
       </form>
     </div>
   </section>
-
-<?php
-require __DIR__ . '/config.php';
-
-function e($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
-
-$vista = ($_GET['vista'] ?? 'productos') === 'pedidos' ? 'pedidos' : 'productos';
-
-if ($vista === 'productos') {
-    $buscar    = trim($_GET['q'] ?? '');
-    $categoria = (int)($_GET['categoria'] ?? 0);
-
-    $categorias = $pdo->query('SELECT id, nombre FROM categorias ORDER BY nombre')->fetchAll();
-
-    $sql = 'SELECT p.id, p.nombre, p.descripcion, p.precio, p.stock, c.nombre AS categoria
-            FROM productos p
-            LEFT JOIN categorias c ON c.id = p.categoria_id
-            WHERE 1=1';
-    $params = [];
-    if ($buscar !== '') {
-        $sql .= ' AND (p.nombre LIKE :q OR p.descripcion LIKE :q)';
-        $params[':q'] = "%$buscar%";
-    }
-    if ($categoria > 0) {
-        $sql .= ' AND p.categoria_id = :cat';
-        $params[':cat'] = $categoria;
-    }
-    $sql .= ' ORDER BY p.nombre';
-
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    $filas = $stmt->fetchAll();
-} else {
-    $filas = $pdo->query(
-        'SELECT pe.id, cl.nombre AS cliente, pe.fecha, pe.estado, pe.total
-         FROM pedidos pe
-         JOIN clientes cl ON cl.id = pe.cliente_id
-         ORDER BY pe.fecha DESC'
-    )->fetchAll();
-}
-?>
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mi Tienda</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
-    header { background: #1f2937; color: #fff; padding: 16px 24px; }
-    header h1 { margin: 0; font-size: 1.3rem; }
-    nav { margin-top: 8px; }
-    nav a { color: #cbd5e1; text-decoration: none; margin-right: 16px; padding-bottom: 4px; }
-    nav a.activo { color: #fff; border-bottom: 2px solid #38bdf8; }
-    main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
-    form.filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-    input, select, button { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 1rem; }
-    button { background: #0284c7; color: #fff; border: none; cursor: pointer; }
-    .tabla-wrap { overflow-x: auto; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid #e5e7eb; }
-    th { background: #f9fafb; font-size: .85rem; text-transform: uppercase; color: #555; }
-    .badge { padding: 2px 8px; border-radius: 999px; font-size: .8rem; background: #e2e8f0; }
-    .vacio { padding: 24px; text-align: center; color: #666; }
-  </style>
-</head>
-<body>
-  <header>
-    <h1>Mi Tienda</h1>
-    <nav>
-      <a href="?vista=productos" class="<?= $vista === 'productos' ? 'activo' : '' ?>">Productos</a>
-      <a href="?vista=pedidos" class="<?= $vista === 'pedidos' ? 'activo' : '' ?>">Pedidos</a>
-    </nav>
-  </header>
-
-  <main>
-  <?php if ($vista === 'productos'): ?>
-    <form class="filtros" method="get">
-      <input type="hidden" name="vista" value="productos">
-      <input type="text" name="q" placeholder="Buscar producto..." value="<?= e($buscar) ?>">
-      <select name="categoria">
-        <option value="0">Todas las categorías</option>
-        <?php foreach ($categorias as $c): ?>
-          <option value="<?= (int)$c['id'] ?>" <?= $categoria === (int)$c['id'] ? 'selected' : '' ?>>
-            <?= e($c['nombre']) ?>
-          </option>
-        <?php endforeach; ?>
-      </select>
-      <button type="submit">Buscar</button>
-    </form>
-
-    <div class="tabla-wrap">
-      <?php if (!$filas): ?>
-        <div class="vacio">No se encontraron productos.</div>
-      <?php else: ?>
-      <table>
-        <thead>
-          <tr><th>ID</th><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock</th></tr>
-        </thead>
-        <tbody>
-        <?php foreach ($filas as $f): ?>
-          <tr>
-            <td><?= (int)$f['id'] ?></td>
-            <td><strong><?= e($f['nombre']) ?></strong><br><small><?= e($f['descripcion']) ?></small></td>
-            <td><span class="badge"><?= e($f['categoria']) ?></span></td>
-            <td>$<?= number_format((float)$f['precio'], 2) ?></td>
-            <td><?= (int)$f['stock'] ?></td>
-          </tr>
-        <?php endforeach; ?>
-        </tbody>
-      </table>
-      <?php endif; ?>
-    </div>
-
-  <?php else: ?>
-    <div class="tabla-wrap">
-      <?php if (!$filas): ?>
-        <div class="vacio">No hay pedidos registrados.</div>
-      <?php else: ?>
-      <table>
-        <thead>
-          <tr><th>Pedido</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total</th></tr>
-        </thead>
-        <tbody>
-        <?php foreach ($filas as $f): ?>
-          <tr>
-            <td>#<?= (int)$f['id'] ?></td>
-            <td><?= e($f['cliente']) ?></td>
-            <td><?= e(date('d/m/Y', strtotime($f['fecha']))) ?></td>
-            <td><span class="badge"><?= e($f['estado']) ?></span></td>
-            <td>$<?= number_format((float)$f['total'], 2) ?></td>
-          </tr>
-        <?php endforeach; ?>
-        </tbody>
-      </table>
-      <?php endif; ?>
-    </div>
-  <?php endif; ?>
-  </main>
-</body>
-</html>
   
   <!-- ===== PIE DE PÁGINA ===== -->
   <footer class="footer">
